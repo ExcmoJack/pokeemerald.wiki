@@ -56,7 +56,7 @@ static u8 TrySetupObjectEventSprite(struct ObjectEventTemplate *objectEventTempl
 
     objectEvent = &gObjectEvents[objectEventId];
     graphicsInfo = GetObjectEventGraphicsInfo(objectEvent->graphicsId);
-+   if (spriteTemplate->paletteTag != 0xffff)
++   if (spriteTemplate->paletteTag != TAG_NONE)
 +   {
 +       LoadObjectEventPalette(spriteTemplate->paletteTag);
 +   }
@@ -77,7 +77,7 @@ static u8 TrySetupObjectEventSprite(struct ObjectEventTemplate *objectEventTempl
     if (objectEvent->movementType == MOVEMENT_TYPE_INVISIBLE)
         objectEvent->invisible = TRUE;
     
--   *(u16 *)&spriteTemplate->paletteTag = 0xFFFF;
+-   *(u16 *)&spriteTemplate->paletteTag = TAG_NONE;
     spriteId = CreateSprite(spriteTemplate, 0, 0, 0);
     if (spriteId == MAX_SPRITES)
     {
@@ -120,10 +120,11 @@ static void RemoveObjectEventInternal(struct ObjectEvent *objectEvent)
 }
 ```
 
-### sub_808E1B8()
+### SpawnObjectEventOnReturnToField()
 ```diff
 static void sub_808E1B8(u8 objectEventId, s16 x, s16 y)
 {
+    u8 i;
     u8 spriteId;
 -   u8 paletteSlot;
     struct Sprite *sprite;
@@ -133,7 +134,6 @@ static void sub_808E1B8(u8 objectEventId, s16 x, s16 y)
     const struct SubspriteTable *subspriteTables;
     const struct ObjectEventGraphicsInfo *graphicsInfo;
 
-#define i spriteId
     for (i = 0; i < ARRAY_COUNT(gLinkPlayerObjectEvents); i++)
     {
         if (gLinkPlayerObjectEvents[i].active && objectEventId == gLinkPlayerObjectEvents[i].objEventId)
@@ -141,7 +141,6 @@ static void sub_808E1B8(u8 objectEventId, s16 x, s16 y)
             return;
         }
     }
-#undef i
 
     objectEvent = &gObjectEvents[objectEventId];
     subspriteTables = NULL;
