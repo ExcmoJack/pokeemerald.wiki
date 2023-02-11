@@ -9,15 +9,14 @@ For this tutorial we will be editing one function within `src/overworld.c` and t
 
 The current implementation breaks the reflection palette system, though for ease of adding new overworlds that should be adapted so it is dynamic as well, rather than requiring explicit reflection palettes.
 
-__Note:__ Function `sub_808E894()` has been [decompiled](https://github.com/pret/pokeemerald/commit/be33878b94cc38913447682d3e34e674df68619f) so depending on your version it might be called `LoadObjectEventPalette()` instead.
-
 ## overworld.c
-### sub_8086988()
+### ResumeMap()
 ```diff
-static void sub_8086988(u32 a1)
+static void ResumeMap(bool32 a1)
 {
     ResetTasks();
-    ResetSpriteData();    ResetPaletteFade();
+    ResetSpriteData();
+    ResetPaletteFade();
     ScanlineEffect_Clear();
     ResetAllPicSprites();
     ResetCameraUpdateInfo();
@@ -56,49 +55,51 @@ static u8 TrySetupObjectEventSprite(struct ObjectEventTemplate *objectEventTempl
 
     objectEvent = &gObjectEvents[objectEventId];
     graphicsInfo = GetObjectEventGraphicsInfo(objectEvent->graphicsId);
-+   if (spriteTemplate->paletteTag != 0xffff)
++   if (spriteTemplate->paletteTag != TAG_NONE)
 +   {
 +       LoadObjectEventPalette(spriteTemplate->paletteTag);
 +   }
 -   paletteSlot = graphicsInfo->paletteSlot;
--   if (paletteSlot == 0)
+-   if (paletteSlot == PALSLOT_PLAYER)
 -   {
--       LoadPlayerObjectReflectionPalette(graphicsInfo->paletteTag1, 0);
+-       LoadPlayerObjectReflectionPalette(graphicsInfo->paletteTag, paletteSlot);
 -   }
--   else if (paletteSlot == 10)
+-   else if (paletteSlot == PALSLOT_NPC_SPECIAL)
 -   {
--       LoadSpecialObjectReflectionPalette(graphicsInfo->paletteTag1, 10);
+-       LoadSpecialObjectReflectionPalette(graphicsInfo->paletteTag, paletteSlot);
 -   }
 -   else if (paletteSlot >= 16)
 -   {
 -       paletteSlot -= 16;
--       sub_808EAB0(graphicsInfo->paletteTag1, paletteSlot);
+-       _PatchObjectPalette(graphicsInfo->paletteTag, paletteSlot);
 -   }
+
     if (objectEvent->movementType == MOVEMENT_TYPE_INVISIBLE)
         objectEvent->invisible = TRUE;
     
--   *(u16 *)&spriteTemplate->paletteTag = 0xFFFF;
+-   *(u16 *)&spriteTemplate->paletteTag = TAG_NONE;
     spriteId = CreateSprite(spriteTemplate, 0, 0, 0);
     if (spriteId == MAX_SPRITES)
     {
         gObjectEvents[objectEventId].active = FALSE;
         return OBJECT_EVENTS_COUNT;
     }
+
     sprite = &gSprites[spriteId];
-    sub_8092FF0(objectEvent->currentCoords.x + cameraX, objectEvent->currentCoords.y + cameraY, &sprite->pos1.x, &sprite->pos1.y);
+    GetMapCoordsFromSpritePos(objectEvent->currentCoords.x + cameraX, objectEvent->currentCoords.y + cameraY, &sprite->x, &sprite->y);
     sprite->centerToCornerVecX = -(graphicsInfo->width >> 1);
     sprite->centerToCornerVecY = -(graphicsInfo->height >> 1);
-    sprite->pos1.x += 8;
-    sprite->pos1.y += 16 + sprite->centerToCornerVecY;
--   sprite->oam.paletteNum = paletteSlot;
+    sprite->x += 8;
+    sprite->y += 16 + sprite->centerToCornerVecY;
+    sprite->oam.paletteNum = paletteSlot;
     sprite->coordOffsetEnabled = TRUE;
-    sprite->data[0] = objectEventId;
+    sprite->sObjEventId = objectEventId;
     objectEvent->spriteId = spriteId;
     objectEvent->inanimate = graphicsInfo->inanimate;
     if (!objectEvent->inanimate)
         StartSpriteAnim(sprite, GetFaceDirectionAnimNum(objectEvent->facingDirection));
-    
-    SetObjectSubpriorityByZCoord(objectEvent->previousElevation, sprite, 1);
+
+    SetObjectSubpriorityByElevation(objectEvent->previousElevation, sprite, 1);
     UpdateObjectEventVisibility(objectEvent, sprite);
     return objectEventId;
 }
@@ -120,11 +121,11 @@ static void RemoveObjectEventInternal(struct ObjectEvent *objectEvent)
 }
 ```
 
-### sub_808E1B8()
+### SpawnObjectEventOnReturnToField()
 ```diff
-static void sub_808E1B8(u8 objectEventId, s16 x, s16 y)
+static void SpawnObjectEventOnReturnToField(u8 objectEventId, s16 x, s16 y)
 {
-    u8 spriteId;
+    u8 i;
 -   u8 paletteSlot;
     struct Sprite *sprite;
     struct ObjectEvent *objectEvent;
@@ -133,71 +134,67 @@ static void sub_808E1B8(u8 objectEventId, s16 x, s16 y)
     const struct SubspriteTable *subspriteTables;
     const struct ObjectEventGraphicsInfo *graphicsInfo;
 
-#define i spriteId
     for (i = 0; i < ARRAY_COUNT(gLinkPlayerObjectEvents); i++)
     {
         if (gLinkPlayerObjectEvents[i].active && objectEventId == gLinkPlayerObjectEvents[i].objEventId)
-        {
             return;
-        }
     }
-#undef i
 
     objectEvent = &gObjectEvents[objectEventId];
     subspriteTables = NULL;
     graphicsInfo = GetObjectEventGraphicsInfo(objectEvent->graphicsId);
     spriteFrameImage.size = graphicsInfo->size;
-    MakeObjectTemplateFromObjectEventGraphicsInfoWithCallbackIndex(objectEvent->graphicsId, objectEvent->movementType, &spriteTemplate, &subspriteTables);
+    CopyObjectGraphicsInfoToSpriteTemplate_WithMovementType(objectEvent->graphicsId, objectEvent->movementType, &spriteTemplate, &subspriteTables);
     spriteTemplate.images = &spriteFrameImage;
-+   if (spriteTemplate.paletteTag != 0xffff)
+
++   if (spriteTemplate.paletteTag != TAG_NONE)
 +   {
 +       LoadObjectEventPalette(spriteTemplate.paletteTag);
 +   }
--   *(u16 *)&spriteTemplate.paletteTag = 0xffff;
+-   *(u16 *)&spriteTemplate.paletteTag = TAG_NONE;
 -   paletteSlot = graphicsInfo->paletteSlot;
--   if (paletteSlot == 0)
+-   if (paletteSlot == PALSLOT_PLAYER)
 -   {
--       LoadPlayerObjectReflectionPalette(graphicsInfo->paletteTag1, graphicsInfo->paletteSlot);
+-       LoadPlayerObjectReflectionPalette(graphicsInfo->paletteTag, graphicsInfo->paletteSlot);
 -   }
--   else if (paletteSlot == 10)
+-   else if (paletteSlot == PALSLOT_NPC_SPECIAL)
 -   {
--       LoadSpecialObjectReflectionPalette(graphicsInfo->paletteTag1, graphicsInfo->paletteSlot);
+-       LoadSpecialObjectReflectionPalette(graphicsInfo->paletteTag, graphicsInfo->paletteSlot);
 -   }
 -   else if (paletteSlot >= 16)
 -   {
 -       paletteSlot -= 16;
--       sub_808EAB0(graphicsInfo->paletteTag1, paletteSlot);
+-       _PatchObjectPalette(graphicsInfo->paletteTag, paletteSlot);
 -   }
--   *(u16 *)&spriteTemplate.paletteTag = 0xffff;
-    spriteId = CreateSprite(&spriteTemplate, 0, 0, 0);
-    if (spriteId != MAX_SPRITES)
+-   *(u16 *)&spriteTemplate.paletteTag = TAG_NONE;
+
+    i = CreateSprite(&spriteTemplate, 0, 0, 0);
+    if (i != MAX_SPRITES)
     {
-        sprite = &gSprites[spriteId];
-        sub_8092FF0(x + objectEvent->currentCoords.x, y + objectEvent->currentCoords.y, &sprite->pos1.x, &sprite->pos1.y);
+        sprite = &gSprites[i];
+        GetMapCoordsFromSpritePos(x + objectEvent->currentCoords.x, y + objectEvent->currentCoords.y, &sprite->x, &sprite->y);
         sprite->centerToCornerVecX = -(graphicsInfo->width >> 1);
         sprite->centerToCornerVecY = -(graphicsInfo->height >> 1);
-        sprite->pos1.x += 8;
-        sprite->pos1.y += 16 + sprite->centerToCornerVecY;
+        sprite->x += 8;
+        sprite->y += 16 + sprite->centerToCornerVecY;
         sprite->images = graphicsInfo->images;
         if (objectEvent->movementType == MOVEMENT_TYPE_PLAYER)
         {
-            SetPlayerAvatarObjectEventIdAndObjectId(objectEventId, spriteId);
+            SetPlayerAvatarObjectEventIdAndObjectId(objectEventId, i);
             objectEvent->warpArrowSpriteId = CreateWarpArrowSprite();
         }
         if (subspriteTables != NULL)
-        {
             SetSubspriteTables(sprite, subspriteTables);
-        }
+
 -       sprite->oam.paletteNum = paletteSlot;
         sprite->coordOffsetEnabled = TRUE;
-        sprite->data[0] = objectEventId;
-        objectEvent->spriteId = spriteId;
+        sprite->sObjEventId = objectEventId;
+        objectEvent->spriteId = i;
         if (!objectEvent->inanimate && objectEvent->movementType != MOVEMENT_TYPE_PLAYER)
-        {
             StartSpriteAnim(sprite, GetFaceDirectionAnimNum(objectEvent->facingDirection));
-        }
-        sub_808E38C(objectEvent);
-        SetObjectSubpriorityByZCoord(objectEvent->previousElevation, sprite, 1);
+
+        ResetObjectEventFldEffData(objectEvent);
+        SetObjectSubpriorityByElevation(objectEvent->previousElevation, sprite, 1);
     }
 }
 ```
